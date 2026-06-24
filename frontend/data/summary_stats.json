@@ -1,0 +1,17 @@
+{
+  "total_rows": 46927855,
+  "cleaned_rows": 39043098,
+  "od_pairs": 515734,
+  "avg_distance_km": 4.7,
+  "avg_duration_s": 819,
+  "avg_speed_kmh": 20.24,
+  "hotspot_clusters": 50,
+  "trip_classes": {
+    "near": 324588,
+    "middle": 108024,
+    "far": 83122
+  },
+  "avg_occupied_per_min": 4755.8,
+  "peak_occupied": 6967,
+  "peak_time": "2016-01-01 22:18:00"
+}

@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>深圳出租车GPS数据分析系统</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  :root {
+    --bg-primary: #0a0f1e; --bg-sidebar: #111827; --bg-card: #1a2235;
+    --text-primary: #e2e8f0; --text-secondary: #94a3b8; --text-muted: #64748b;
+    --accent: #3b82f6; --accent-hover: #60a5fa; --accent-dim: #1e3a5f;
+    --success: #22c55e; --warning: #f59e0b; --danger: #ef4444;
+    --border: #1e293b; --radius: 8px;
+  }
+  html, body { height:100%; overflow:hidden; }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg-primary); color:var(--text-primary); display:flex; }
+
+  #sidebar { width:240px; min-width:240px; height:100vh; background:var(--bg-sidebar); border-right:1px solid var(--border); display:flex; flex-direction:column; z-index:300; }
+  #sidebar .logo { padding:22px 18px 14px; border-bottom:1px solid var(--border); }
+  #sidebar .logo h1 { font-size:16px; font-weight:700; background:linear-gradient(135deg,#60a5fa,#a78bfa); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+  #sidebar .logo .sub { font-size:10px; color:var(--text-muted); margin-top:3px; }
+  #sidebar nav { flex:1; padding:10px 0; }
+  #sidebar nav .nav-item { display:flex; align-items:center; gap:10px; padding:11px 18px; cursor:pointer; font-size:13px; color:var(--text-secondary); border-left:3px solid transparent; transition:all .15s; user-select:none; }
+  #sidebar nav .nav-item:hover { background:rgba(59,130,246,.06); color:var(--text-primary); }
+  #sidebar nav .nav-item.active { background:rgba(59,130,246,.1); color:var(--accent-hover); border-left-color:var(--accent); }
+  #sidebar nav .nav-item .icon { font-size:16px; width:22px; text-align:center; }
+
+  #main { flex:1; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+  #toolbar { height:50px; min-height:50px; background:var(--bg-sidebar); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:14px; padding:0 20px; z-index:200; }
+  #toolbar h2 { font-size:14px; font-weight:600; }
+
+  /* ★ 关键：用 visibility 而非 display，保持地图容器尺寸 */
+  #content { flex:1; position:relative; }
+  .panel { position:absolute; inset:0; visibility:hidden; pointer-events:none; }
+  .panel.active { visibility:visible; pointer-events:auto; }
+  .panel .map-wrap { width:100%; height:100%; position:relative; }
+
+  .info-card { position:absolute; top:14px; left:14px; z-index:150; background:rgba(10,15,30,.9); backdrop-filter:blur(8px); border-radius:var(--radius); padding:14px 18px; border:1px solid var(--border); min-width:220px; font-size:12px; }
+  .info-card h4 { font-size:11px; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:1px; }
+  .info-card .sr { display:flex; justify-content:space-between; padding:3px 0; }
+  .info-card .sr .k { color:var(--text-secondary); }
+  .info-card .sr .v { font-weight:700; }
+
+  #playback-bar { position:absolute; bottom:0; left:0; right:0; z-index:150; background:rgba(10,15,30,.92); border-top:1px solid var(--border); padding:10px 16px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #playback-bar button { height:30px; padding:0 14px; border:none; border-radius:5px; font:12px/1 "Microsoft YaHei",sans-serif; cursor:pointer; background:var(--accent); color:#fff; transition:background .12s; }
+  #playback-bar button:hover { background:var(--accent-hover); }
+  #playback-bar button.s2 { background:#334155; }
+  #playback-bar button.s2:hover { background:#475569; }
+  #playback-bar select { height:30px; min-width:180px; padding:0 10px; border:1px solid var(--border); border-radius:5px; background:#0f172a; color:#e2e8f0; font:12px/1 "Microsoft YaHei",sans-serif; cursor:pointer; }
+  #playback-bar select:focus { outline:none; border-color:var(--accent); }
+  #playback-bar input[type=range] { width:120px; accent-color:var(--accent); }
+  .speed-bar { width:140px; height:5px; border-radius:3px; background:linear-gradient(90deg,#1577FF,#FFD700,#DC143C); }
+
+  .legend { position:absolute; bottom:60px; right:20px; z-index:150; background:rgba(10,15,30,.9); border-radius:var(--radius); padding:10px 14px; border:1px solid var(--border); font-size:11px; color:var(--text-secondary); }
+  .legend .lr { display:flex; align-items:center; gap:6px; margin:3px 0; }
+  .legend .ld { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+
+  #time-sel { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); z-index:150; display:flex; gap:3px; background:rgba(10,15,30,.9); border-radius:var(--radius); padding:6px 10px; border:1px solid var(--border); flex-wrap:wrap; max-width:90vw; }
+  #time-sel button { padding:4px 10px; border:1px solid var(--border); border-radius:3px; background:transparent; color:var(--text-secondary); font-size:10px; cursor:pointer; transition:all .12s; white-space:nowrap; }
+  #time-sel button:hover { border-color:var(--accent); }
+  #time-sel button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+
+  .stats-panel { padding:20px; display:grid; grid-template-columns:1fr 1fr; gap:16px; overflow-y:auto; align-content:flex-start; }
+  .stat-card { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius); padding:18px 20px; min-width:0; }
+  .stat-card.wide { grid-column:1/-1; }
+  .stat-card h3 { font-size:13px; color:var(--text-secondary); margin-bottom:14px; }
+  .stat-card .bn { font-size:32px; font-weight:800; color:var(--accent-hover); line-height:1.1; }
+  .stat-card .bn .u { font-size:13px; font-weight:400; color:var(--text-muted); margin-left:3px; }
+  .chart-wrap { width:100%; height:220px; position:relative; overflow:hidden; }
+  .chart-wrap canvas { display:block; max-width:100%; max-height:100%; }
+
+  ::-webkit-scrollbar { width:5px; }
+  ::-webkit-scrollbar-thumb { background:#334155; border-radius:3px; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="logo"><h1>深圳出租车GPS</h1><div class="sub">数据分析与可视化</div></div>
+  <nav>
+    <div class="nav-item active" data-panel="trajectory"><span class="icon">🗺️</span>轨迹查询</div>
+    <div class="nav-item" data-panel="heatmap"><span class="icon">🔥</span>热力分析</div>
+    <div class="nav-item" data-panel="flow"><span class="icon">🌊</span>OD流向</div>
+    <div class="nav-item" data-panel="stats"><span class="icon">📊</span>数据概览</div>
+  </nav>
+</div>
+
+<div id="main">
+  <div id="toolbar"><h2 id="tb-title">轨迹查询</h2></div>
+  <div id="content">
+
+    <!-- Trajectory -->
+    <div class="panel active" id="panel-trajectory">
+      <div class="map-wrap"><div id="map-traj" style="width:100%;height:100%"></div></div>
+      <div class="info-card"><h4>车辆状态</h4>
+        <div class="sr"><span class="k">车辆ID</span><span class="v" id="tv">—</span></div>
+        <div class="sr"><span class="k">时间</span><span class="v" id="tt">—</span></div>
+        <div class="sr"><span class="k">速度</span><span class="v"><span id="ts">—</span> km/h</span></div>
+        <div class="sr"><span class="k">状态</span><span class="v" id="tu">—</span></div>
+        <div class="sr"><span class="k">进度</span><span class="v" id="tp">0/0</span></div>
+        <div style="font-size:10px;color:var(--text-muted);margin-top:6px;">轨迹点:<span id="tn">—</span> · 上下客:<span id="to">—</span></div>
+      </div>
+      <div id="playback-bar">
+        <select id="vSel"><option>加载中...</option></select>
+        <button id="bPlay">▶ 播放</button><button id="bPause" class="s2">⏸ 暂停</button><button id="bReset" class="s2">↺ 重置</button>
+        <span style="font-size:11px;color:var(--text-muted);">速度</span>
+        <input type="range" id="spdR" min="1" max="60" value="15">
+        <span style="font-size:11px;color:var(--text-secondary);" id="spdV">15×</span>
+        <div class="speed-bar"></div>
+        <label style="font-size:11px;color:var(--text-muted);margin-left:auto;cursor:pointer;display:flex;align-items:center;gap:3px;">
+          <input type="checkbox" id="rawChk"> 显示原始轨迹
+        </label>
+      </div>
+      <div class="legend"><div class="lr"><div class="ld" style="background:#22c55e"></div>上客</div><div class="lr"><div class="ld" style="background:#ef4444"></div>下客</div></div>
+    </div>
+
+    <!-- Heatmap -->
+    <div class="panel" id="panel-heatmap">
+      <div class="map-wrap"><div id="map-heat" style="width:100%;height:100%"></div></div>
+      <div class="info-card"><h4>热力分析</h4>
+        <div class="sr"><span class="k">热点簇</span><span class="v">50</span></div>
+        <div class="sr"><span class="k">算法</span><span class="v">DBSCAN</span></div>
+        <div class="sr"><span class="k">当前</span><span class="v" id="hc">全部时段</span></div>
+      </div>
+      <div id="time-sel"><button class="active" data-s="all">全部</button></div>
+    </div>
+
+    <!-- Flow -->
+    <div class="panel" id="panel-flow">
+      <div class="map-wrap"><div id="map-flow" style="width:100%;height:100%"></div></div>
+      <div class="info-card"><h4>OD流向</h4>
+        <div class="sr"><span class="k">总OD对</span><span class="v">515,734</span></div>
+        <div class="sr"><span class="k">已加载</span><span class="v" id="ft">—</span></div>
+        <div class="sr"><span class="k">当前显示</span><span class="v" id="fc">—</span></div>
+        <div id="flow-ctrl" style="margin-top:8px;display:none;">
+          <div style="font-size:10px;color:var(--text-muted);margin:6px 0 3px;">显示数量: <span id="fn-val">300</span></div>
+          <input type="range" id="flow-slider" min="50" max="1500" value="300" step="10" style="width:100%;accent-color:var(--accent);">
+          <div style="font-size:10px;color:var(--text-muted);margin:6px 0 3px;">最小流量: <span id="fmin-val">0</span></div>
+          <input type="range" id="flow-min" min="0" max="100" value="0" step="1" style="width:100%;accent-color:var(--accent);">
+        </div>
+      </div>
+      <div class="legend"><h4 style="margin-bottom:4px;">流量</h4><div class="lr"><div class="ld" style="background:#1577FF"></div>少</div><div class="lr"><div class="ld" style="background:#FFAA00"></div>中</div><div class="lr"><div class="ld" style="background:#DC143C"></div>多</div></div>
+    </div>
+
+    <!-- Stats -->
+    <div class="panel stats-panel" id="panel-stats">
+      <div class="stat-card"><h3>数据概况</h3><div class="bn">39.0<span class="u">M行</span></div><div style="font-size:11px;color:var(--text-muted);margin-top:4px;">原始46.9M，删除率16.8%</div></div>
+      <div class="stat-card"><h3>OD对数量</h3><div class="bn">515<span class="u">K</span></div><div style="font-size:11px;color:var(--text-muted);margin-top:4px;">有效上下客行程</div></div>
+      <div class="stat-card"><h3>行程距离</h3><div class="bn">4.70<span class="u">km</span></div><div style="font-size:11px;color:var(--text-muted);margin-top:4px;">63%为短途(&lt;4km)</div></div>
+      <div class="stat-card"><h3>道路速度</h3><div class="bn">20.2<span class="u">km/h</span></div><div style="font-size:11px;color:var(--text-muted);margin-top:4px;">深圳综合路况</div></div>
+      <div class="stat-card wide"><h3>乘客时间分布（24小时）</h3><div class="chart-wrap"><canvas id="c-hourly"></canvas></div></div>
+      <div class="stat-card"><h3>出行距离分类</h3><div class="chart-wrap"><canvas id="c-distance"></canvas></div></div>
+      <div class="stat-card"><h3>道路速度趋势</h3><div class="chart-wrap"><canvas id="c-speed"></canvas></div></div>
+      <div class="stat-card wide"><h3>预测模型</h3>
+        <div style="display:flex;gap:20px;">
+          <div><div style="font-size:22px;font-weight:700;color:var(--success);">R² 0.61</div><div style="font-size:11px;color:var(--text-muted);">乘客需求(RF) MAE:1.63</div></div>
+          <div><div style="font-size:22px;font-weight:700;color:var(--success);">R² 0.65</div><div style="font-size:11px;color:var(--text-muted);">ETA(XGBoost) MAE:3.7min</div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ★ 百度地图只加载一次 -->
+<script src="https://api.map.baidu.com/api?v=3.0&ak=z2hXoaHIhbcGnL7qxCJ1WI4Q3OMc3LBJ&callback=onBMapReady"></script>
+
+<script>
+(function(){
+"use strict";
+
+// ── 缓存 DOM ──
+var $ = function(id){ return document.getElementById(id); };
+var D = {
+  tbTitle: $('tb-title'), navItems: document.querySelectorAll('.nav-item'),
+  panels: document.querySelectorAll('.panel'),
+  vSel: $('vSel'), bPlay: $('bPlay'), bPause: $('bPause'), bReset: $('bReset'),
+  spdR: $('spdR'), spdV: $('spdV'), rawChk: $('rawChk'),
+  tv: $('tv'), tt: $('tt'), ts: $('ts'), tu: $('tu'), tp: $('tp'), tn: $('tn'), to: $('to'),
+  hc: $('hc'), fc: $('fc'),
+  timeSel: $('time-sel'),
+  cHourly: $('c-hourly'), cDistance: $('c-distance'), cSpeed: $('c-speed'),
+  mapTraj: $('map-traj'), mapHeat: $('map-heat'), mapFlow: $('map-flow'),
+};
+
+// ── 全局状态 ──
+var DATA = { TRAJ:null, FLOWS:null, HOTSPOTS:null, TDIST:null, SPEEDS:null, STATS:null };
+var curPanel = 'trajectory';
+var panelsInited = {};  // 记录哪些面板已经初始化过
+
+// 轨迹回放状态
+var TS = { veh:null, idx:0, playing:false, timer:null, rate:15, ovs:[], pmarker:null, pos:[] };
+var heatCircles = [];
+var flowLines = [];
+var chartsDrawn = false;
+
+// ── 工具 ──
+function spdColor(s) {
+  s = Math.max(0, Math.min(120, s));
+  var r,g,b;
+  if (s<60) { var t=s/60; r=21+t*234; g=119+t*96; b=255-t*255; }
+  else { var t=(s-60)/60; r=255-t*35; g=215-t*180; b=0+t*60; }
+  return '#'+[r,g,b].map(function(c){var h=c|0;return(h<16?'0':'')+h.toString(16);}).join('');
+}
+function flowCol(w) {
+  var r,g,b;
+  if(w<0.5){var t=w/0.5;r=t*255;g=100+t*70;b=255-t*255;}
+  else{var t=(w-0.5)/0.5;r=255-t*35;g=170-t*150;b=t*60;}
+  return '#'+[r,g,b].map(function(c){var h=c|0;return(h<16?'0':'')+h.toString(16);}).join('');
+}
+function loadJSON(p) { return fetch(p).then(function(r){return r.json();}); }
+
+// ── 面板切换（轻量，无 map checkResize） ──
+function switchPanel(name) {
+  if (curPanel === name) return;
+  curPanel = name;
+  D.navItems.forEach(function(el){ el.classList.toggle('active', el.dataset.panel === name); });
+  D.panels.forEach(function(el){ el.classList.toggle('active', el.id === 'panel-'+name); });
+  D.tbTitle.textContent = {trajectory:'轨迹查询',heatmap:'热力分析',flow:'OD流向',stats:'数据概览'}[name]||'';
+  // 懒惰初始化
+  lazyInit(name);
+}
+
+// ── 懒惰初始化：首次访问时才创建地图 ──
+function lazyInit(name) {
+  if (panelsInited[name]) return;
+  panelsInited[name] = true;
+
+  if (name === 'trajectory') initTrajectory();
+  else if (name === 'heatmap') initHeatmap();
+  else if (name === 'flow') initFlow();
+  else if (name === 'stats') { loadStatsData(); }
+}
+
+// ── 轨迹面板 ──
+var trajMap = null;
+function initTrajectory() {
+  trajMap = new BMap.Map(D.mapTraj);
+  trajMap.centerAndZoom(new BMap.Point(114.05,22.55),12);
+  trajMap.enableScrollWheelZoom(true);
+  trajMap.addControl(new BMap.NavigationControl());
+
+  D.bPlay.onclick = trajPlay; D.bPause.onclick = trajPause; D.bReset.onclick = trajReset;
+  D.spdR.oninput = function(){ TS.rate=+this.value; D.spdV.textContent=TS.rate+'×'; };
+  D.rawChk.onchange = function(){ if(TS.veh) renderTraj(TS.veh); };
+  D.vSel.onchange = function(){
+    var i=+this.value;
+    if(DATA.TRAJ&&DATA.TRAJ.vehicles[i]){ trajPause(); renderTraj(DATA.TRAJ.vehicles[i]); }
+  };
+  loadTrajData();
+}
+
+function loadTrajData() {
+  if (DATA.TRAJ) { populateVehSel(); return; }
+  loadJSON('data/trajectory_samples.json').then(function(d){
+    DATA.TRAJ = d; populateVehSel();
+  });
+}
+function populateVehSel() {
+  var sel = D.vSel; sel.innerHTML = '';
+  DATA.TRAJ.vehicles.forEach(function(v,i){
+    var o = document.createElement('option'); o.value=i;
+    o.textContent = '车辆 #'+v.id+' ('+v.point_count+'点 · '+v.order_count+'上下客)';
+    sel.appendChild(o);
+  });
+  if(DATA.TRAJ.vehicles.length) renderTraj(DATA.TRAJ.vehicles[0]);
+}
+
+function clearOvs() {
+  TS.ovs.forEach(function(o){ trajMap.removeOverlay(o); });
+  TS.ovs=[]; TS.pmarker=null;
+}
+function renderTraj(v) {
+  clearOvs(); TS.veh=v; TS.idx=0; TS.pos=v.points;
+  var pts = v.points;
+
+  // 合并同色段减少折线数量
+  var segs=[];
+  for(var i=1;i<pts.length;i++){
+    var sp=(pts[i-1][4]+pts[i][4])/2, col=spdColor(sp);
+    if(segs.length&&segs[segs.length-1].col===col) segs[segs.length-1].pts.push(pts[i]);
+    else segs.push({col:col,pts:[pts[i-1],pts[i]]});
+  }
+  segs.forEach(function(s){
+    var bp=s.pts.map(function(p){return new BMap.Point(p[1],p[2]);});
+    var poly=new BMap.Polyline(bp,{strokeColor:s.col,strokeWeight:3,strokeOpacity:.8});
+    trajMap.addOverlay(poly); TS.ovs.push(poly);
+  });
+
+  // 上下客标注
+  (v.orders||[]).forEach(function(o){
+    var m=new BMap.Marker(new BMap.Point(o.lon,o.lat));
+    var l=new BMap.Label(o.type==='pickup'?'上客':'下客',{offset:new BMap.Size(12,-4)});
+    l.setStyle({padding:'1px 5px',borderRadius:'2px',fontSize:'9px',background:o.type==='pickup'?'#22c55e':'#ef4444',color:'#fff',border:'none',fontFamily:'Microsoft YaHei'});
+    m.setLabel(l); trajMap.addOverlay(m); TS.ovs.push(m);
+  });
+
+  TS.pmarker = new BMap.Marker(new BMap.Point(pts[0][1],pts[0][2]));
+  TS.pmarker.setAnimation(BMAP_ANIMATION_BOUNCE);
+  trajMap.addOverlay(TS.pmarker); TS.ovs.push(TS.pmarker);
+
+  // 适配视野（只取前500点）
+  var vp=pts.slice(0,500).map(function(p){return new BMap.Point(p[1],p[2]);});
+  var view=trajMap.getViewport(vp);
+  trajMap.centerAndZoom(view.center,view.zoom);
+
+  updInfo(0); D.tn.textContent=pts.length; D.to.textContent=(v.orders||[]).length;
+}
+function updInfo(i) {
+  if(!TS.pos.length)return; var p=TS.pos[i];
+  D.tv.textContent=TS.veh.id; D.tt.textContent=p[0]; D.ts.textContent=p[4];
+  D.tu.innerHTML=p[3]===1?'<span style="color:#22c55e;font-weight:700;">载客</span>':'<span style="color:#94a3b8;">空车</span>';
+  D.tp.textContent=(i+1)+'/'+TS.pos.length;
+}
+function trajStep() {
+  if(!TS.pos.length)return; TS.idx+=TS.rate;
+  if(TS.idx>=TS.pos.length){TS.idx=TS.pos.length-1;trajPause();return;}
+  var p=TS.pos[TS.idx]; TS.pmarker.setPosition(new BMap.Point(p[1],p[2])); updInfo(TS.idx);
+}
+function trajPlay(){if(!TS.pos.length)return;if(TS.idx>=TS.pos.length-1)TS.idx=0;TS.playing=true;if(TS.timer)clearInterval(TS.timer);TS.timer=setInterval(trajStep,80);}
+function trajPause(){TS.playing=false;if(TS.timer){clearInterval(TS.timer);TS.timer=null;}}
+function trajReset(){trajPause();TS.idx=0;if(TS.pos.length&&TS.pmarker){TS.pmarker.setPosition(new BMap.Point(TS.pos[0][1],TS.pos[0][2]));updInfo(0);}}
+
+// ── 热力面板 ──
+var heatMap = null, heatSlot = '全部';
+function initHeatmap() {
+  heatMap = new BMap.Map(D.mapHeat);
+  heatMap.centerAndZoom(new BMap.Point(114.05,22.55),12);
+  heatMap.enableScrollWheelZoom(true);
+
+  // 建时段按钮: 全部 + 0时~23时
+  var slots=['全部']; for(var h=0;h<24;h++) slots.push(h+'时');
+  var frag=document.createDocumentFragment();
+  slots.forEach(function(s){
+    var b=document.createElement('button'); b.textContent=s; b.dataset.s=s;
+    b.onclick=function(){
+      D.timeSel.querySelectorAll('button').forEach(function(bb){bb.classList.remove('active');});
+      b.classList.add('active');
+      heatSlot = s;
+      renderHeat();
+    };
+    frag.appendChild(b);
+  });
+  D.timeSel.appendChild(frag);
+  loadHeatData();
+}
+function loadHeatData() {
+  if(DATA.HOTSPOTS){renderHeat();return;}
+  loadJSON('data/hotspots.json').then(function(d){DATA.HOTSPOTS=d;renderHeat();});
+}
+function renderHeat() {
+  heatCircles.forEach(function(c){heatMap.removeOverlay(c);}); heatCircles=[];
+
+  // 根据 heatSlot 获取对应时段数据
+  var points;
+  if (heatSlot === '全部') {
+    points = DATA.HOTSPOTS.all;
+  } else {
+    var h = heatSlot.replace('时','');
+    points = DATA.HOTSPOTS.by_hour[h] || [];
+  }
+  if(!points||!points.length){D.hc.textContent=heatSlot+' (无数据)';return;}
+
+  points.forEach(function(p){
+    var r = 6 + p.norm * 24;           // 半径 6~30
+    var a = 0.15 + p.norm * 0.5;       // 透明度 0.15~0.65
+    var c = new BMap.Circle(new BMap.Point(p.lng,p.lat), r*60, {
+      strokeColor:'#ff6b35', strokeWeight:1, strokeOpacity:a,
+      fillColor:'#ff6b35', fillOpacity:a*0.65
+    });
+    heatMap.addOverlay(c); heatCircles.push(c);
+  });
+  D.hc.textContent = heatSlot;
+}
+
+// ── 流向面板 ──
+var flowMap = null, flowShowN = 300, flowMinCount = 0;
+function initFlow() {
+  flowMap = new BMap.Map(D.mapFlow);
+  flowMap.centerAndZoom(new BMap.Point(114.05,22.55),12);
+  flowMap.enableScrollWheelZoom(true);
+
+  // 滑块控制
+  var fsl = document.getElementById('flow-slider');
+  var fml = document.getElementById('flow-min');
+  fsl.oninput = function(){
+    flowShowN = +this.value;
+    document.getElementById('fn-val').textContent = flowShowN;
+    renderFlow();
+  };
+  fml.oninput = function(){
+    flowMinCount = Math.round((+this.value / 100) * maxFlowCount);
+    document.getElementById('fmin-val').textContent = flowMinCount;
+    renderFlow();
+  };
+  loadFlowData();
+}
+var maxFlowCount = 0;
+function loadFlowData() {
+  if(DATA.FLOWS){ initFlowCtrls(); renderFlow(); return; }
+  loadJSON('data/od_flows.json').then(function(d){DATA.FLOWS=d; initFlowCtrls(); renderFlow();});
+}
+function initFlowCtrls() {
+  if(!DATA.FLOWS||!DATA.FLOWS.length)return;
+  // 计算实际最大流量
+  maxFlowCount = 0;
+  DATA.FLOWS.forEach(function(f){ if(f.c>maxFlowCount) maxFlowCount=f.c; });
+  document.getElementById('flow-slider').max = DATA.FLOWS.length;
+  document.getElementById('flow-slider').value = Math.min(flowShowN, DATA.FLOWS.length);
+  document.getElementById('fn-val').textContent = flowShowN;
+  document.getElementById('fmin-val').textContent = flowMinCount;
+  document.getElementById('ft').textContent = DATA.FLOWS.length;
+  document.getElementById('flow-ctrl').style.display = 'block';
+}
+function renderFlow() {
+  flowLines.forEach(function(p){flowMap.removeOverlay(p);}); flowLines=[];
+  if(!DATA.FLOWS||!DATA.FLOWS.length)return;
+
+  // 按流量过滤 + 取Top N
+  var filtered = DATA.FLOWS.filter(function(f){ return f.c >= flowMinCount; });
+  var show = filtered.slice(0, flowShowN);
+
+  show.forEach(function(f){
+    var p=new BMap.Polyline(
+      [new BMap.Point(f.s[1],f.s[0]), new BMap.Point(f.e[1],f.e[0])],
+      {strokeColor:flowCol(f.w), strokeWeight:Math.max(1,5*f.w), strokeOpacity:.25+.5*f.w}
+    );
+    flowMap.addOverlay(p); flowLines.push(p);
+  });
+  document.getElementById('fc').textContent = show.length;
+  document.getElementById('fn-val').textContent = flowShowN;
+}
+
+// ── 统计面板 ──
+function loadStatsData() {
+  if(chartsDrawn)return;
+  var n=0, total=3;
+  function check(){ n++; if(n>=total){ chartsDrawn=true; setTimeout(drawCharts,50); } }
+
+  if(!DATA.TDIST){loadJSON('data/time_distribution.json').then(function(d){DATA.TDIST=d;check();});}else check();
+  if(!DATA.SPEEDS){loadJSON('data/road_speeds.json').then(function(d){DATA.SPEEDS=d;check();});}else check();
+  if(!DATA.STATS){loadJSON('data/summary_stats.json').then(function(d){DATA.STATS=d;check();});}else check();
+}
+function drawCharts() {
+  drawHourly(); drawPie(); drawSpeed();
+}
+function drawHourly() {
+  if(!DATA.TDIST||!DATA.TDIST.by_hour)return;
+  var c=D.cHourly, w=c.parentElement.clientWidth, h=c.parentElement.clientHeight;
+  c.width=w*2;c.height=h*2; var ctx=c.getContext('2d');ctx.scale(2,2);
+  var data=DATA.TDIST.by_hour, maxC=Math.max.apply(null,data.map(function(d){return d.count;}));
+  var bw=(w-50)/data.length-3, padB=25, padL=35;
+  data.forEach(function(d,i){
+    var x=padL+i*(bw+3), bh=(d.count/maxC)*(h-padB-10);
+    var g=ctx.createLinearGradient(0,h-padB-bh,0,h-padB);g.addColorStop(0,'#60a5fa');g.addColorStop(1,'#3b82f6');
+    ctx.fillStyle=g;ctx.fillRect(x,h-padB-bh,bw,bh);
+    if(i%3===0){ctx.fillStyle='#94a3b8';ctx.font='9px "Microsoft YaHei"';ctx.textAlign='center';ctx.fillText(d.hour+'h',x+bw/2,h-padB+13);}
+  });
+  ctx.strokeStyle='#334155';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(padL,h-padB);ctx.lineTo(w-10,h-padB);ctx.stroke();
+}
+function drawPie() {
+  if(!DATA.STATS||!DATA.STATS.trip_classes)return;
+  var c=D.cDistance, w=c.parentElement.clientWidth, h=c.parentElement.clientHeight;
+  c.width=w*2;c.height=h*2; var ctx=c.getContext('2d');ctx.scale(2,2);
+  var cx=w*.35, cy=h/2, r=Math.min(cx,cy)-15;
+  var d=DATA.STATS.trip_classes, total=d.near+d.middle+d.far;
+  var sl=[{v:d.near,c:'#60a5fa',l:'短途<4km'},{v:d.middle,c:'#f59e0b',l:'中途4-8km'},{v:d.far,c:'#ef4444',l:'长途>8km'}];
+  var start=-Math.PI/2;
+  sl.forEach(function(s){
+    var a=(s.v/total)*Math.PI*2;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,start,start+a);ctx.closePath();
+    ctx.fillStyle=s.c;ctx.fill();ctx.strokeStyle='#0a0f1e';ctx.lineWidth=2;ctx.stroke();
+    start+=a;
+  });
+  ctx.font='10px "Microsoft YaHei"';
+  sl.forEach(function(s,i){
+    var lx=w-105,ly=18+i*20;
+    ctx.fillStyle=s.c;ctx.fillRect(lx,ly-5,10,10);
+    ctx.fillStyle='#e2e8f0';ctx.textAlign='left';ctx.fillText(s.l+' ('+((s.v/total)*100).toFixed(1)+'%)',lx+15,ly+3);
+  });
+}
+function drawSpeed() {
+  if(!DATA.SPEEDS||!DATA.SPEEDS.length)return;
+  var c=D.cSpeed, w=c.parentElement.clientWidth, h=c.parentElement.clientHeight;
+  c.width=w*2;c.height=h*2; var ctx=c.getContext('2d');ctx.scale(2,2);
+  var pl=35,pr=15,pt=15,pb=25, pw=w-pl-pr, ph=h-pt-pb, yMin=0,yMax=40;
+  ctx.strokeStyle='#f59e0b';ctx.lineWidth=2;ctx.beginPath();
+  DATA.SPEEDS.forEach(function(s,i){
+    var x=pl+(i/23)*pw, y=pt+ph-((s.speed-yMin)/(yMax-yMin))*ph;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  });ctx.stroke();
+  DATA.SPEEDS.forEach(function(s,i){
+    var x=pl+(i/23)*pw, y=pt+ph-((s.speed-yMin)/(yMax-yMin))*ph;
+    ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();
+  });
+  ctx.strokeStyle='#334155';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pl,pt);ctx.lineTo(pl,pt+ph);ctx.lineTo(pl+pw,pt+ph);ctx.stroke();
+  ctx.fillStyle='#64748b';ctx.font='9px "Microsoft YaHei"';ctx.textAlign='center';
+  for(var hh=0;hh<=23;hh+=3){ctx.fillText(hh+'h',pl+(hh/23)*pw,pt+ph+14);}
+  ctx.textAlign='right';
+  for(var v=0;v<=yMax;v+=10){ctx.fillText(v,pl-4,pt+ph-(v/yMax)*ph+3);}
+}
+
+// ── 导航 ──
+D.navItems.forEach(function(el){ el.onclick=function(){ switchPanel(el.dataset.panel); }; });
+
+// ── 百度地图回调 ──
+window.onBMapReady = function() {
+  // 只初始化默认面板
+  lazyInit('trajectory');
+};
+
+})();
+</script>
+</body>
+</html>
